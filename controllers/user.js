@@ -50,8 +50,6 @@ export const createUser = TryCatch(async (req, res) => {
     });
   }
 
-   
-
 
   const existngUser = await User.findOne({ email });
 
@@ -75,6 +73,8 @@ export const createUser = TryCatch(async (req, res) => {
   });
 
    await redisClient.set(verifyKey, dataToStore, { EX: 300 });
+     // expire in 60 seconds
+  await redisClient.set(rateLimitKey, "1", { EX: 60 });
   const subject = "verify your email for account creation";
 
   const html  = await getVerifyEmailHtml({email,token:verifyToken});
@@ -92,13 +92,60 @@ export const createUser = TryCatch(async (req, res) => {
     })
   }
   
-
-  // expire in 60 seconds
-  await redisClient.set(rateLimitKey, "1", { EX: 60 });
-  
-
   res.status(200).json({ 
     success: true,
     message: "if your email is valid , a verification link has been sent, it will expire in 5 min"
   });
 });
+
+
+
+export const verifyUser = TryCatch(async(req,res,next)=>{
+    console.log("start");
+    
+   const {token} = req.params;
+
+   console.log(token);
+   
+   if(!token){
+    return res.status(400).json({
+        message:"verification token is required"
+    });
+   }
+
+   const verifyKey = `verify:${token}`;
+    console.log("brfore redis");
+
+   const userJsonData = await redisClient.get(verifyKey);
+
+   console.log("after redis");
+
+   if(!userJsonData){
+    return res.status(400).json({
+        message:"verification link is expired"
+    });
+   }
+
+ console.log("before del");
+   await redisClient.del(verifyKey);
+
+    console.log("after del");
+
+   const userData = JSON.parse(userJsonData);
+
+   console.log("parse data");
+
+   const newUser = await User.create({
+    name:userData.name,
+    email:userData.email,
+    password: userData.password
+   });
+
+   await newUser.save();
+
+   res.status(201).json({
+    message: "Email is verified and user is registered",
+    user: {_id : newUser._id,name: newUser.name,email:newUser.email}
+   });
+})
+
