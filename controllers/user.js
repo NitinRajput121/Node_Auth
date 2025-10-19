@@ -7,6 +7,10 @@ import bcrypt from "bcrypt"
 import crypto from "crypto"
 import sendMail from "../config/sendMail.js";
 import { getOtpHtml, getVerifyEmailHtml } from "../config/html.js";
+import { generateAccessToken, generateToken, revokeRefreshToken, verifyRefreshToken } from "../config/generateToken.js";
+import jwt from 'jsonwebtoken'
+
+
 
 
 export const createUser = TryCatch(async (req, res) => {
@@ -100,11 +104,11 @@ export const createUser = TryCatch(async (req, res) => {
 
 
 export const verifyUser = TryCatch(async(req,res,next)=>{
-    console.log("start");
+   
     
    const {token} = req.params;
 
-   console.log(token);
+  
    
    if(!token){
     return res.status(400).json({
@@ -113,11 +117,9 @@ export const verifyUser = TryCatch(async(req,res,next)=>{
    }
 
    const verifyKey = `verify:${token}`;
-    console.log("before redis");
-
+  
    const userJsonData = await redisClient.get(verifyKey);
 
-   console.log("after redis");
 
    if(!userJsonData){
     return res.status(400).json({
@@ -125,14 +127,10 @@ export const verifyUser = TryCatch(async(req,res,next)=>{
     });
    }
 
- console.log("before del");
+
    await redisClient.del(verifyKey);
 
-    console.log("after del");
-
    const userData = JSON.parse(userJsonData);
-
-   console.log("parse data");
 
    const newUser = await User.create({
     name:userData.name,
@@ -199,7 +197,6 @@ export const loginUser = TryCatch(async(req,res,next)=>{
         message:"invalid credentials"
     });
   }
-    console.log("started");
     
   const comparedPassword = await bcrypt.compare(password,user.password);
 
@@ -214,19 +211,20 @@ export const loginUser = TryCatch(async(req,res,next)=>{
   const otpKey = `otp:${email}`;
 
   await redisClient.set(otpKey,JSON.stringify(otp),{EX:300});
+  await redisClient.set(rateLimitKey,1,{EX:60});
 
   const subject = "Otp for verification";
 
   const html = getOtpHtml({email,otp});
-
+  
   try {
     await sendMail({email,subject,html});
-    await redisClient.set(rateLimitKey,1,{EX:60});
+    
   } catch (error) {
     await redisClient.del(rateLimitKey);
     await redisClient.del(otpKey);
     return res.status(400).json({
-        message:" getting error in sending email  "
+        message:" getting error in sending email. "
     })
   }
 
@@ -235,4 +233,107 @@ export const loginUser = TryCatch(async(req,res,next)=>{
   });
 
 })
+
+
+export const verifyOtp = TryCatch(async(req,res,next)=>{
+  const {email,otp} = req.body;
+
+  if(!email || !otp){
+    return res.status(400).json({
+      message:"Please provide all details"
+    })
+  }
+
+  const otpKey = `otp:${email}`;
+
+  const storesOtpString = await redisClient.get(otpKey);
+
+  console.log(storesOtpString);
+  
+
+  if(!storesOtpString){
+    return res.status(400).json({
+      message:"otp is expired"
+    });
+  }
+
+  const storesOtp = JSON.parse(storesOtpString);
+
+  if(storesOtp !== otp){
+    return res.status(400).json({
+      message:"Invalid otp"
+    });
+  }
+
+  await redisClient.del(otpKey);
+
+  let user = await User.findOne({email});
+
+  const tokenData = generateToken(user._id,res);
+
+  res.status(200).json({
+    message: `welcome ${user.name}`,
+    access_Token:(await tokenData).accessToken,
+    refresh_Token:(await tokenData).refreshToken
+  })
+
+
+})
+
+export const myProfile = TryCatch(async(req,res,next)=>{
+      const user = req.user;
+
+
+      res.status(200).json({
+        user
+      })
+})
+
+
+export const refreshToken = TryCatch(async(req,res)=>{
+     
+  const refresh_Token = req.cookies.refereshToken;
+
+   
+
+  if(!refresh_Token){
+    return res.status(401).json({
+      message:"Refresh token expired you have to login again"
+    });
+  }
+
+  const decode = await verifyRefreshToken(refresh_Token);
+
+  // console.log(decode);
+  
+
+  if(!decode){
+    return res.status(401).json({
+      message:"Invalid refersh token"
+    })
+  }
+
+  await generateAccessToken(decode.id,res);
+
+  res.status(200).json({
+    message:"Token refreshed"
+  });
+})
+
+export const logOut = TryCatch(async(req,res)=>{
+     const userId = req.user._id;
+
+     await revokeRefreshToken(userId);
+
+     res.clearCookie("refereshToken");
+     res.clearCookie("accessToken");
+
+     await redisClient.del(`user:${userId}`);
+
+     res.status(200).json({
+      message:"Logged out successfully"
+     });
+})
+
+
 

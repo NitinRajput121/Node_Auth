@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import dbConnect from './config/db.js';
 import userRoute from './routes/user.js';
 import { createClient } from 'redis';
+import cookieParser from 'cookie-parser';
 
 const app = express();
 dotenv.config();
@@ -32,6 +33,8 @@ redisClient.connect()
 
 // parse JSON bodies
 app.use(express.json());
+
+app.use(cookieParser());
 
 
 
