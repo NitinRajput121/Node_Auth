@@ -7,7 +7,7 @@ import bcrypt from "bcrypt"
 import crypto from "crypto"
 import sendMail from "../config/sendMail.js";
 import { getOtpHtml, getVerifyEmailHtml } from "../config/html.js";
-import { generateAccessToken, generateToken, revokeRefreshToken, verifyRefreshToken } from "../config/generateToken.js";
+import { generateAccessToken, generateToken, revokeRefreshToken, verifyRefreshTokenUtil } from "../config/generateToken.js";
 import jwt from 'jsonwebtoken'
 
 
@@ -20,8 +20,10 @@ export const createUser = TryCatch(async (req, res) => {
 
   if (!validation.success) {
     const zoddError = validation.error;
-    console.log(zoddError.name);
-    console.log(zoddError.issues);
+    // console.log(zoddError);
+    // console.log(zoddError.issues);
+    
+    
     
       let firstErrorMessage = "Validation Error";
       let allErrors = [];
@@ -37,7 +39,7 @@ export const createUser = TryCatch(async (req, res) => {
     return res.status(400).json({
       success: false,
       message: firstErrorMessage,
-      errors: allErrors
+      errors: allErrors,
       
     });
   }
@@ -81,7 +83,7 @@ export const createUser = TryCatch(async (req, res) => {
   const subject = "verify your email for account creation";
 
   const html  = await getVerifyEmailHtml({email,token:verifyToken});
-  console.log(email);
+  // console.log(email);
   
   try {
     await sendMail({email,subject,html});
@@ -105,11 +107,8 @@ export const createUser = TryCatch(async (req, res) => {
 
 export const verifyUser = TryCatch(async(req,res,next)=>{
    
-    
    const {token} = req.params;
 
-  
-   
    if(!token){
     return res.status(400).json({
         message:"verification token is required"
@@ -157,8 +156,8 @@ export const loginUser = TryCatch(async(req,res,next)=>{
 
         if (!validation.success) {
             const zoddError = validation.error;
-            console.log(zoddError.name);
-            console.log(zoddError.issues);
+            // console.log(zoddError.name);
+            // console.log(zoddError.issues);
             
             let firstErrorMessage = "Validation Error";
             let allErrors = [];
@@ -211,7 +210,7 @@ export const loginUser = TryCatch(async(req,res,next)=>{
   const otpKey = `otp:${email}`;
 
   await redisClient.set(otpKey,JSON.stringify(otp),{EX:300});
-  await redisClient.set(rateLimitKey,1,{EX:60});
+  await redisClient.set(rateLimitKey,"1",{EX:60});
 
   const subject = "Otp for verification";
 
@@ -235,50 +234,98 @@ export const loginUser = TryCatch(async(req,res,next)=>{
 })
 
 
-export const verifyOtp = TryCatch(async(req,res,next)=>{
-  const {email,otp} = req.body;
+// export const verifyOtp = TryCatch(async(req,res,next)=>{
+//   const {email,otp} = req.body;
 
-  if(!email || !otp){
+//   if(!email || !otp){
+//     return res.status(400).json({
+//       message:"Please provide all details"
+//     })
+//   }
+
+//   const otpKey = `otp:${email}`;
+
+//   const storesOtpString = await redisClient.get(otpKey);
+
+//   console.log(storesOtpString);
+  
+
+//   if(!storesOtpString){
+//     return res.status(400).json({
+//       message:"otp is expired"
+//     });
+//   }
+
+//   const storesOtp = JSON.parse(storesOtpString);
+
+//   if(storesOtp !== otp){
+//     return res.status(400).json({
+//       message:"Invalid otp"
+//     });
+//   }
+
+//   await redisClient.del(otpKey);
+
+//   let user = await User.findOne({email});
+
+//   const tokenData = generateToken(user._id,res);
+
+//   res.status(200).json({
+//     message: `welcome ${user.name}`,
+//     access_Token:(await tokenData).accessToken,
+//     refresh_Token:(await tokenData).refreshToken
+//   })
+
+
+// })
+
+export const verifyOtp = TryCatch(async (req, res, next) => {
+  const { email, otp } = req.body;
+
+  if (!email || !otp) {
     return res.status(400).json({
-      message:"Please provide all details"
-    })
+      message: "Please provide all details",
+    });
   }
 
   const otpKey = `otp:${email}`;
+  const storedOtpString = await redisClient.get(otpKey);
 
-  const storesOtpString = await redisClient.get(otpKey);
-
-  console.log(storesOtpString);
-  
-
-  if(!storesOtpString){
+  if (!storedOtpString) {
     return res.status(400).json({
-      message:"otp is expired"
+      message: "OTP has expired",
     });
   }
 
-  const storesOtp = JSON.parse(storesOtpString);
+  // If you stored OTP directly as a string
+  const storedOtp = JSON.parse(storedOtpString);
 
-  if(storesOtp !== otp){
+  if (storedOtp !== otp) {
     return res.status(400).json({
-      message:"Invalid otp"
+      message: "Invalid OTP",
     });
   }
 
+  // OTP verified — delete from Redis
   await redisClient.del(otpKey);
 
-  let user = await User.findOne({email});
+  const user = await User.findOne({ email });
+  if (!user) {
+    return res.status(404).json({
+      message: "User not found, please sign up first",
+    });
+  }
 
-  const tokenData = generateToken(user._id,res);
+  // Generate tokens
+  const tokenData = await generateToken(user._id, res);
 
-  res.status(200).json({
-    message: `welcome ${user.name}`,
-    access_Token:(await tokenData).accessToken,
-    refresh_Token:(await tokenData).refreshToken
-  })
+  return res.status(200).json({
+    message: `Welcome ${user.name}`,
+    access_Token: tokenData.accessToken,
+    refresh_Token: tokenData.refreshToken,
+  });
+});
 
-
-})
 
 export const myProfile = TryCatch(async(req,res,next)=>{
       const user = req.user;
@@ -290,50 +337,108 @@ export const myProfile = TryCatch(async(req,res,next)=>{
 })
 
 
-export const refreshToken = TryCatch(async(req,res)=>{
+// export const refreshToken = TryCatch(async(req,res)=>{
      
-  const refresh_Token = req.cookies.refereshToken;
+//   const refresh_Token = req.cookies.refereshToken;
 
    
 
-  if(!refresh_Token){
+//   if(!refresh_Token){
+//     return res.status(401).json({
+//       message:"Refresh token expired you have to login again"
+//     });
+//   }
+
+//   const decode = await verifyRefreshToken(refresh_Token);
+
+//   // console.log(decode);
+  
+
+//   if(!decode){
+//     return res.status(401).json({
+//       message:"Invalid refersh token"
+//     })
+//   }
+
+//   await generateAccessToken(decode.id,res);
+
+//   res.status(200).json({
+//     message:"Token refreshed"
+//   });
+// })
+
+export const refreshToken = TryCatch(async (req, res) => {
+  const authHeader = req.headers["authorization"];
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({
-      message:"Refresh token expired you have to login again"
+      message: "Refresh token missing, please login again",
     });
   }
 
-  const decode = await verifyRefreshToken(refresh_Token);
-
-  // console.log(decode);
+  const refresh_Token = authHeader.split(" ")[1];
+  console.log(refresh_Token);
   
 
-  if(!decode){
+  // ✅ Use the utility function instead
+  const decoded = await verifyRefreshTokenUtil(refresh_Token);
+
+  if (!decoded) {
     return res.status(401).json({
-      message:"Invalid refersh token"
-    })
+      message: "Invalid or expired refresh token",
+    });
   }
 
-  await generateAccessToken(decode.id,res);
+  console.log("decoded");
+  
 
-  res.status(200).json({
-    message:"Token refreshed"
+  // ✅ Generate new access token
+  const accessToken = await generateAccessToken(decoded.id,res);
+
+  return res.status(200).json({
+    message: "Token refreshed successfully",
+    accessToken,
   });
-})
+});
 
-export const logOut = TryCatch(async(req,res)=>{
-     const userId = req.user._id;
 
-     await revokeRefreshToken(userId);
 
-     res.clearCookie("refereshToken");
-     res.clearCookie("accessToken");
+// export const logOut = TryCatch(async(req,res)=>{
+//      const userId = req.user._id;
 
-     await redisClient.del(`user:${userId}`);
+//      await revokeRefreshToken(userId);
 
-     res.status(200).json({
-      message:"Logged out successfully"
-     });
-})
+//      res.clearCookie("refereshToken");
+//      res.clearCookie("accessToken");
+
+//      await redisClient.del(`user:${userId}`);
+
+//      res.status(200).json({
+//       message:"Logged out successfully"
+//      });
+// })
+
+export const logOut = TryCatch(async (req, res) => {
+  const userId = req.user?._id;
+
+  if (!userId) {
+    return res.status(401).json({ message: "User not authenticated" });
+  }
+
+  // ✅ 1. Revoke refresh token from Redis
+  await revokeRefreshToken(userId);
+
+  // ✅ 2. Remove cached user data
+  await redisClient.del(`user:${userId}`);
+
+
+
+  // ✅ 3. Respond to client
+  return res.status(200).json({
+    success: true,
+    message: "Logged out successfully. Please remove tokens on client side.",
+  });
+});
 
 
 

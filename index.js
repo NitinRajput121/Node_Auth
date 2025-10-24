@@ -32,6 +32,7 @@ redisClient.connect()
   });
 
 // parse JSON bodies
+//middlewares
 app.use(express.json());
 
 app.use(cookieParser());
