@@ -8,7 +8,6 @@ import crypto from "crypto"
 import sendMail from "../config/sendMail.js";
 import { getOtpHtml, getVerifyEmailHtml } from "../config/html.js";
 import { generateAccessToken, generateToken, revokeRefreshToken, verifyRefreshTokenUtil } from "../config/generateToken.js";
-import jwt from 'jsonwebtoken'
 
 
 
@@ -440,5 +439,10 @@ export const logOut = TryCatch(async (req, res) => {
   });
 });
 
+
+
+export const adminController = async(req,res,next) =>{
+   res.send("hello admin");
+}
 
 

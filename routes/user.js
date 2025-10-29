@@ -1,6 +1,6 @@
 import express from 'express';
-import { createUser, loginUser, logOut, myProfile, refreshToken, verifyOtp, verifyUser } from '../controllers/user.js';
-import { isAuth } from '../config/auth.js';
+import { adminController, createUser, loginUser, logOut, myProfile, refreshToken, verifyOtp, verifyUser } from '../controllers/user.js';
+import { adminAuth, isAuth } from '../config/auth.js';
 
 
 
@@ -13,6 +13,7 @@ router.post("/verify", verifyOtp);
 router.get("/profile",isAuth,myProfile);
 router.post("/refresh",refreshToken);
 router.post("/logout",isAuth,logOut);
+router.get("/admin",isAuth,adminAuth,adminController);
 
 
 export default router;
