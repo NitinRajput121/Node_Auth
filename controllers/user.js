@@ -1,4 +1,4 @@
-import { createUserSchema, loginUserSchema } from "../config/zode.js";
+import { createUserSchema, loginUserSchema, verifyUserSchema } from "../config/zode.js";
 import { redisClient } from "../index.js";
 import TryCatch from "../middlewares/tryCatch.js";
 import sanitize from "mongo-sanitize";
@@ -222,7 +222,7 @@ export const loginUser = TryCatch(async(req,res,next)=>{
     await redisClient.del(rateLimitKey);
     await redisClient.del(otpKey);
     return res.status(400).json({
-        message:" getting error in sending email. "
+        message:" getting error in sending email."
     })
   }
 
@@ -441,8 +441,159 @@ export const logOut = TryCatch(async (req, res) => {
 
 
 
-export const adminController = async(req,res,next) =>{
+export const adminController =TryCatch(async(req,res,next) =>{
    res.send("hello admin");
-}
+});
+
+export const verifyAndSendOtp = TryCatch(async(req,res,next)=>{
+  
+  
+     const sanitizedBody = sanitize(req.body);
+     
+     const validation = verifyUserSchema.safeParse(sanitizedBody);
+     
+
+             if (!validation.success) {
+            const zoddError = validation.error;
+
+            
+            let firstErrorMessage = "Validation Error";
+            let allErrors = [];
+            
+            if(zoddError?.issues && Array.isArray(zoddError.issues)) {
+                allErrors = zoddError.issues.map((issue) => ({
+                    field: issue.path[0] || "unknown",
+                    message: issue.message || "Invalid value"
+                }));
+                firstErrorMessage = allErrors[0]?.message || "Validation Error";
+            }
+
+            return res.status(400).json({
+            success: false,
+            message: firstErrorMessage,
+            errors: allErrors
+            
+            });
+        }
+
+    const { email } = validation.data;
+    
+    const rateLimitKey = `register:${req.ip}:${email}`;
+
+  if(await redisClient.get(rateLimitKey)) {
+    return res.status(429).json({
+      success: false,
+      message: "Too many registration attempts. Please try again later."
+    });
+  }
+
+  const user = await User.findOne({email});
+
+  if(!user){
+    return res.status(400).json({
+        message:"invalid credentials"
+    });
+  }
+    
+
+
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+  const otpKey = `otp:${email}`;
+
+  await redisClient.set(otpKey,JSON.stringify(otp),{EX:300});
+  await redisClient.set(rateLimitKey,"1",{EX:60});
+
+  const subject = "Otp for verification";
+
+  const html = getOtpHtml({email,otp});
+  
+  try {
+    await sendMail({email,subject,html});
+    
+  } catch (error) {
+    await redisClient.del(rateLimitKey);
+    await redisClient.del(otpKey);
+    return res.status(400).json({
+        message:" getting error in sending email."
+    })
+  }
+
+  res.status(200).json({
+    message: "if your email is valid , an otp has been sent . it will be valid for 5 min"
+  });
+     
+
+})
+
+
+export const verifyPasswordOtp = TryCatch(async(req,res) => {
+    const reqOtp = req.body.otp;
+    if(!reqOtp){
+      return res.status(400).json({
+        message:"please provide otp"
+      })
+    }
+    const email = req.user.email;
+    const otpKey = `otp:${email}`;
+    const otpData = await redisClient.get(otpKey);
+    const otp = otpData ? JSON.parse(otpData) : null;
+
+    if(!otp){
+      return res.status(400).json({
+        message:"otp expired"
+      })
+    }
+
+    if(reqOtp!==otp){
+      return res.status(400).json({
+        message:"invalid otp"
+      })
+    }
+
+    await redisClient.del(otpKey);
+    
+    res.status(200).json({
+      message:"Otp verified"
+    })
+
+})
+
+export const updatePassword = TryCatch(async (req, res, next) => {
+  const { password, confirmPassword } = req.body;
+
+  if (!password || !confirmPassword) {
+    return res.status(400).json({
+      message: "Provide all details",
+    });
+  }
+
+  if (password !== confirmPassword) {
+    return res.status(400).json({
+      message: "Password mismatch",
+    });
+  }
+
+  const email = req.user.email;
+
+  const user = await User.findOne({ email });
+
+  if (!user) {
+    return res.status(400).json({
+      message: "User not found",
+    });
+  }
+
+  user.password = await bcrypt.hash(password, 10);
+
+  await user.save();
+
+  res.status(200).json({
+    message: "Password has been changed successfully",
+  });
+});
+
+
+
 
 

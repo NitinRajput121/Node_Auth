@@ -37,7 +37,7 @@ import { redisClient } from "../index.js";
 
 export const generateToken = async (id, res) => {
   const accessToken = jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: "1m"
+    expiresIn: "10m"
   });
 
   const refreshToken = jwt.sign({ id }, process.env.REFRESH_SECRET, {
@@ -134,7 +134,7 @@ export const verifyRefreshTokenUtil = async (refreshToken) => {
 
 export const generateAccessToken = async (id, res) => {
   const accessToken = jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: "1m"
+    expiresIn: "10m"
   });
 
   return res.status(200).json({
