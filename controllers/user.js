@@ -12,63 +12,136 @@ import { generateAccessToken, generateToken, revokeRefreshToken, verifyRefreshTo
 
 
 
+// export const createUser = TryCatch(async (req, res) => {
+//   const sanitizedBody = sanitize(req.body);
+
+//   const validation = createUserSchema.safeParse(sanitizedBody);
+
+//   if (!validation.success) {
+//     const zoddError = validation.error;
+//     // console.log(zoddError);
+//     // console.log(zoddError.issues);
+    
+    
+    
+//       let firstErrorMessage = "Validation Error";
+//       let allErrors = [];
+      
+//       if(zoddError?.issues && Array.isArray(zoddError.issues)) {
+//         allErrors = zoddError.issues.map((issue) => ({
+//             field: issue.path[0] || "unknown",
+//             message: issue.message || "Invalid value"
+//         }));
+//         firstErrorMessage = allErrors[0]?.message || "Validation Error";
+//       }
+
+//     return res.status(400).json({
+//       success: false,
+//       message: firstErrorMessage,
+//       errors: allErrors,
+      
+//     });
+//   }
+
+//   const { name, email,password } = validation.data;
+
+//   const rateLimitKey = `register:${req.ip}:${email}`;
+
+//   if(await redisClient.get(rateLimitKey)) {
+//     return res.status(429).json({
+//       success: false,
+//       message: "Too many registration attempts. Please try again later."
+//     });
+//   }
+
+
+//   const existngUser = await User.findOne({ email });
+
+//   if (existngUser) {
+//     return res.status(400).json({
+//       success: false,
+//       message: "User with this email already exists"
+//     });
+//   }
+
+//   const hashedPassword = await bcrypt.hash(password,10);
+
+//   const verifyToken = crypto.randomBytes(32).toString("hex");
+
+//   const verifyKey  = `verify:${verifyToken}`;
+
+//   const dataToStore = JSON.stringify({
+//     name,
+//     email,
+//     password: hashedPassword,
+//   });
+
+//   await redisClient.set(verifyKey, dataToStore, { EX: 300 });
+//      // expire in 60 seconds
+//   await redisClient.set(rateLimitKey, "1", { EX: 60 });
+//   const subject = "verify your email for account creation";
+
+//   const html  = await getVerifyEmailHtml({email,token:verifyToken});
+//   // console.log(email);
+  
+//   try {
+//     await sendMail({email,subject,html});
+//   } catch (error) {
+//     await redisClient.del(verifyKey);
+//     console.log(error);
+    
+//     return res.status(400).json({
+//         success:false,
+//         message: "failed to send the email"
+//     })
+//   }
+  
+//   res.status(200).json({ 
+//     success: true,
+//     message: "if your email is valid , a verification link has been sent, it will expire in 5 min"
+//   });
+// });
+
 export const createUser = TryCatch(async (req, res) => {
   const sanitizedBody = sanitize(req.body);
-
   const validation = createUserSchema.safeParse(sanitizedBody);
 
   if (!validation.success) {
     const zoddError = validation.error;
-    // console.log(zoddError);
-    // console.log(zoddError.issues);
-    
-    
-    
-      let firstErrorMessage = "Validation Error";
-      let allErrors = [];
-      
-      if(zoddError?.issues && Array.isArray(zoddError.issues)) {
-        allErrors = zoddError.issues.map((issue) => ({
-            field: issue.path[0] || "unknown",
-            message: issue.message || "Invalid value"
-        }));
-        firstErrorMessage = allErrors[0]?.message || "Validation Error";
-      }
+    const allErrors = zoddError.issues.map((issue) => ({
+      field: issue.path[0],
+      message: issue.message,
+    }));
 
     return res.status(400).json({
       success: false,
-      message: firstErrorMessage,
+      message: allErrors[0]?.message,
       errors: allErrors,
-      
     });
   }
 
-  const { name, email,password } = validation.data;
+  const { name, email, password } = validation.data;
 
   const rateLimitKey = `register:${req.ip}:${email}`;
-
-  if(await redisClient.get(rateLimitKey)) {
+  if (await redisClient.get(rateLimitKey)) {
     return res.status(429).json({
       success: false,
-      message: "Too many registration attempts. Please try again later."
+      message: "Too many attempts. Please try again later.",
     });
   }
 
-
-  const existngUser = await User.findOne({ email });
-
-  if (existngUser) {
+  const existing = await User.findOne({ email });
+  if (existing) {
     return res.status(400).json({
       success: false,
-      message: "User with this email already exists"
+      message: "User with this email already exists",
     });
   }
 
-  const hashedPassword = await bcrypt.hash(password,10);
+  const hashedPassword = await bcrypt.hash(password, 10);
 
   const verifyToken = crypto.randomBytes(32).toString("hex");
-
-  const verifyKey  = `verify:${verifyToken}`;
+  const verifyKey = `verify:${verifyToken}`;
 
   const dataToStore = JSON.stringify({
     name,
@@ -76,32 +149,29 @@ export const createUser = TryCatch(async (req, res) => {
     password: hashedPassword,
   });
 
-   await redisClient.set(verifyKey, dataToStore, { EX: 300 });
-     // expire in 60 seconds
+  await redisClient.set(verifyKey, dataToStore, { EX: 300 });
   await redisClient.set(rateLimitKey, "1", { EX: 60 });
-  const subject = "verify your email for account creation";
 
-  const html  = await getVerifyEmailHtml({email,token:verifyToken});
-  // console.log(email);
-  
-  try {
-    await sendMail({email,subject,html});
-  } catch (error) {
-    await redisClient.del(verifyKey);
-    console.log(error);
-    
-    return res.status(400).json({
-        success:false,
-        message: "failed to send the email"
-    })
-  }
-  
-  res.status(200).json({ 
+  // Prepare email HTML
+  const subject = "Verify your email";
+  const html = await getVerifyEmailHtml({ email, token: verifyToken });
+
+  // 🔥 Respond immediately
+  res.status(200).json({
     success: true,
-    message: "if your email is valid , a verification link has been sent, it will expire in 5 min"
+    message: "Verification link will be sent shortly.",
+  });
+
+  // 🔥 Send email after response → No waiting for the client
+  setImmediate(async () => {
+    try {
+      await sendMail({ email, subject, html });
+    } catch (err) {
+      console.log("Email sending failed:", err);
+      await redisClient.del(verifyKey); // cleanup
+    }
   });
 });
-
 
 
 export const verifyUser = TryCatch(async(req,res,next)=>{
@@ -146,91 +216,72 @@ export const verifyUser = TryCatch(async(req,res,next)=>{
 
 
 
-export const loginUser = TryCatch(async(req,res,next)=>{
-    
+export const loginUser = TryCatch(async (req, res) => {
+  const sanitizedBody = sanitize(req.body);
+  const validation = loginUserSchema.safeParse(sanitizedBody);
 
-    const sanitizedBody = sanitize(req.body);
+  if (!validation.success) {
+    const zoddError = validation.error;
+    const allErrors = zoddError.issues.map((issue) => ({
+      field: issue.path[0] || "unknown",
+      message: issue.message || "Invalid value",
+    }));
 
-    const validation = loginUserSchema.safeParse(sanitizedBody);
+    return res.status(400).json({
+      success: false,
+      message: allErrors[0]?.message || "Validation Error",
+      errors: allErrors,
+    });
+  }
 
-        if (!validation.success) {
-            const zoddError = validation.error;
-            // console.log(zoddError.name);
-            // console.log(zoddError.issues);
-            
-            let firstErrorMessage = "Validation Error";
-            let allErrors = [];
-            
-            if(zoddError?.issues && Array.isArray(zoddError.issues)) {
-                allErrors = zoddError.issues.map((issue) => ({
-                    field: issue.path[0] || "unknown",
-                    message: issue.message || "Invalid value"
-                }));
-                firstErrorMessage = allErrors[0]?.message || "Validation Error";
-            }
+  const { email, password } = validation.data;
+  const rateLimitKey = `register:${req.ip}:${email}`;
 
-            return res.status(400).json({
-            success: false,
-            message: firstErrorMessage,
-            errors: allErrors
-            
-            });
-        }
-
-    const { email,password } = validation.data;
-    
-    const rateLimitKey = `register:${req.ip}:${email}`;
-
-  if(await redisClient.get(rateLimitKey)) {
+  if (await redisClient.get(rateLimitKey)) {
     return res.status(429).json({
       success: false,
-      message: "Too many registration attempts. Please try again later."
+      message: "Too many attempts. Try again later.",
     });
   }
 
-  const user = await User.findOne({email});
-
-  if(!user){
-    return res.status(400).json({
-        message:"invalid credentials"
-    });
+  const user = await User.findOne({ email });
+  if (!user) {
+    return res.status(400).json({ message: "Invalid credentials" });
   }
-    
-  const comparedPassword = await bcrypt.compare(password,user.password);
 
-  if(!comparedPassword){
-    return res.status(400).json({
-        message:"invalid credentials"
-    });
+  const comparedPassword = await bcrypt.compare(password, user.password);
+  if (!comparedPassword) {
+    return res.status(400).json({ message: "Invalid credentials" });
   }
 
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
   const otpKey = `otp:${email}`;
 
-  await redisClient.set(otpKey,JSON.stringify(otp),{EX:300});
-  await redisClient.set(rateLimitKey,"1",{EX:60});
+  await redisClient.set(otpKey, JSON.stringify(otp), { EX: 300 });
+  await redisClient.set(rateLimitKey, "1", { EX: 60 });
 
-  const subject = "Otp for verification";
+  const subject = "OTP for verification";
+  const html = getOtpHtml({ email, otp });
 
-  const html = getOtpHtml({email,otp});
-  
-  try {
-    await sendMail({email,subject,html});
-    
-  } catch (error) {
-    await redisClient.del(rateLimitKey);
-    await redisClient.del(otpKey);
-    return res.status(400).json({
-        message:" getting error in sending email."
-    })
-  }
-
+  // 🔥 Respond IMMEDIATELY without waiting for email
   res.status(200).json({
-    message: "if your email is valid , an otp has been sent . it will be valid for 5 min"
+    message:
+      "If your email is valid, an OTP has been sent. It will expire in 5 minutes.",
   });
 
-})
+  // 🔥 Send email in background
+  setImmediate(async () => {
+    try {
+      await sendMail({ email, subject, html });
+    } catch (err) {
+      console.log("Failed to send OTP email:", err);
+      // cleanup in Redis if needed
+      await redisClient.del(otpKey).catch(() => {});
+      await redisClient.del(rateLimitKey).catch(() => {});
+    }
+  });
+});
+
 
 
 // export const verifyOtp = TryCatch(async(req,res,next)=>{
